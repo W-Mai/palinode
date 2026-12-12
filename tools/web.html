@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>食言　/　PALINODE</title>
+<meta name="description" content="删掉「我不想你」里的「不」。把刚咽回去的话，喂给一只蛾。">
+<meta property="og:title" content="食言　/　PALINODE">
+<meta property="og:description" content="人会食言。蛾会记得。">
+<meta property="og:image" content="https://benign.host/palinode/letter.jpg">
+<meta name="theme-color" content="#09090e">
+<link rel="icon" href="data:image/png;base64,ICON_PNG">
+<style>
+:root{color-scheme:dark;background:#09090e;color:#f4eadd;font-family:"Songti SC","Noto Serif SC","STSong",serif}
+body{margin:0;display:grid;place-items:center;width:100vw;height:100vh;height:100dvh;overflow:hidden;overscroll-behavior:none}
+canvas{display:block;width:min(100vw,150vh);width:min(100vw,150dvh);aspect-ratio:3/2;height:auto;outline:0;touch-action:none;user-select:none;-webkit-user-select:none}
+#ready{position:fixed;width:min(24em,88vw);text-align:center;line-height:2;letter-spacing:.18em}
+#ready strong{display:block;font-weight:400;font-size:clamp(34px,5vw,46px);letter-spacing:.32em;padding-left:.32em}
+#ready small{display:block;letter-spacing:.5em;padding-left:.5em;font:12px/1.6 monospace}
+#ready small::after{content:"";display:block;background:#cf2432;width:var(--progress,4%);height:1px;margin:2rem auto 1.6rem;transition:width .26s}
+#ready::after{display:block;content:attr(data-progress);letter-spacing:.12em;font:13px/3 monospace;color:#aea0a3}
+#ready a{color:#ff9096}
+#words{position:fixed;overflow:hidden;width:1px;height:1px;clip-path:inset(100%)}
+aside{display:none;position:fixed;bottom:8dvh;font-size:14px;color:#b0a1a5;letter-spacing:.16em;pointer-events:none}
+@media(orientation:portrait) and (pointer:coarse){aside{display:block}}
+</style>
+</head>
+<body>
+<canvas width="1080" height="720" tabindex="0" role="application" aria-label="食言。按退格键，把「不」喂给蛾。点眼斑取回它，按回车听回声。" aria-describedby="words"></canvas>
+<div role="status" id="ready"><strong>食言</strong><small>PALINODE</small>我不想你。<br>你确定要留下第二个字吗？</div>
+<div role="status" id="words" aria-live="polite"></div>
+<aside>横过手机，看清翅膀上的字。</aside>
+<script type="module">
+/* MIRUI_BINDINGS */
+const surface=document.querySelector("canvas");
+const status=document.querySelector("#ready");
+const words=document.querySelector("#words");
+function failure(error){
+    console.error(error);
+    status.hidden=false;
+    status.dataset.progress="";
+    status.textContent="纸页没能展开。请刷新页面或使用新版浏览器。";
+    const link=document.createElement("a");
+    link.href="https://github.com/W-Mai/palinode/releases/latest";
+    link.textContent="下载桌面版";
+    status.append(document.createElement("br"),link);
+}
+async function download(parts){
+    const blocks=new Array(parts.length);
+    const total=parts.reduce((n,part)=>n+part[1],0);
+    let index=0,done=0;
+    status.dataset.progress="正在落笔";
+    async function getPart(i) {
+        const [url,size]=parts[i];
+        for(let attempt=0;attempt<3;attempt++){
+            try {
+                const r=await fetch(url,{cache:attempt?"reload":"default"});
+                if(!r.ok)throw Error("HTTP "+r.status);
+                const bytes=new Uint8Array(await r.arrayBuffer());
+                if(bytes.length!==size)throw Error("incomplete module");
+                blocks[i]=bytes;
+                done+=size;
+                const n=Math.floor(100*done/total);
+                status.style.setProperty("--progress",n+"%");
+                status.dataset.progress=n===100?"翅膀正在展开":n+"%";
+                return;
+            }catch(error){
+                if(attempt===2)throw error;
+                await new Promise(resolve=>setTimeout(resolve,450*(attempt+1)));
+            }
+        }
+    }
+    async function worker(){
+        while(index<parts.length)await getPart(index++);
+    }
+    await Promise.all(Array.from({length:4},worker));
+    return new Blob(blocks);
+}
+
+async function openLetter(){
+    const encoded="EMBEDDED_WASM";
+    const parts=/* PARTS */[];
+    let data;
+    if(parts.length) data=await download(parts);
+    else if (typeof Uint8Array.fromBase64==="function") data=Uint8Array.fromBase64(encoded);
+    else {
+        const binary=atob(encoded);
+        data=new Uint8Array(binary.length);
+        for(let n=0;n<binary.length;n++)data[n]=binary.charCodeAt(n);
+    }
+    const stream=(data instanceof Blob ? data : new Blob([data])).stream().pipeThrough(new DecompressionStream("gzip"));
+    const mod=await WebAssembly.compileStreaming(new Response(stream,{headers:{"Content-Type":"application/wasm"}}));
+    await __wbg_init({module_or_path:mod});
+    surface.addEventListener("contextmenu",e=>e.preventDefault());
+    surface.focus({preventScroll:true});
+    const player=new Player(surface);
+    let state="",update=0;
+    function frame(now){
+        try{
+            if(player.tick())return;
+            if(now>=update){
+                const message=player.status();
+                if(state!==message){state=message;words.textContent=message;}
+                update=now+80;
+            }
+            requestAnimationFrame(frame);
+        }catch(error){failure(error);}
+    }
+    status.hidden=true;
+    frame(performance.now());
+    surface.dataset.loaded="true";
+}
+openLetter().catch(failure);
+</script>
+<!-- CREDITS -->
+</body>
+</html>

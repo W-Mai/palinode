@@ -1,0 +1,58 @@
+name: Verify public app downloads
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version to download
+        type: string
+        required: true
+      manifest_sha256:
+        description: Expected SHA-256 of SHA256SUMS.txt
+        type: string
+        required: true
+
+# The same URLs as a visitor. No checkout, token, or write permissions.
+permissions: {}
+jobs:
+  public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      TAG: ${{ inputs.tag }}
+      SUM: ${{ inputs.manifest_sha256 }}
+    steps:
+      - name: Download and verify every published file without credentials
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SUM" =~ ^[0-9a-f]{64}$ ]]
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
+          get() {
+            curl -q --proto '=https' -fsSL --retry 3 --max-time 90 "$@"
+          }
+          get -o SHA256SUMS.txt "$base/download/$TAG/SHA256SUMS.txt"
+          echo "$SUM  SHA256SUMS.txt" | sha256sum --check
+          test "$(wc -l < SHA256SUMS.txt)" -eq 7
+          while read -r digest name; do
+            [[ "$digest" =~ ^[0-9a-f]{64}$ && "$name" =~ ^Palinode-[A-Za-z0-9.-]+$ ]]
+            get -o "$name" "$base/download/$TAG/$name"
+          done < SHA256SUMS.txt
+          sha256sum --strict --check SHA256SUMS.txt
+          unzip -tq Palinode-Windows-x64.zip
+          for cpu in arm64 x64; do
+            unzip -tq "Palinode-macOS-$cpu.zip"
+            tar -tzf "Palinode-Linux-$cpu.tar.gz" | grep '/Play.sh$'
+          done
+          grep -q 'const parts=\[\];' Palinode-Offline.html
+          test "$(file -b --mime-type Palinode-Trailer.mp4)" = video/mp4
+
+      - name: Verify latest download links when this version is current
+        run: |
+          set -euo pipefail
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
+          latest=$(curl -q -fsSL --max-time 40 -o /dev/null -w '%{url_effective}' "$base/latest")
+          if [[ "$latest" == "$base/tag/$TAG" ]]; then
+            for name in Palinode-* SHA256SUMS.txt; do
+              curl -q -fsSIL --proto '=https' --retry 2 --max-time 40 -o /dev/null -w "$name HTTP %{response_code}\n" "$base/latest/download/$name"
+            done
+          fi

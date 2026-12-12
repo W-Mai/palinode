@@ -1,0 +1,87 @@
+name: Stage Palinode for release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Desktop release candidates run on main
+        required: true
+        type: string
+      html_sha256:
+        description: SHA-256 of the tested single-file edition
+        required: true
+        type: string
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: stage-palinode
+  cancel-in-progress: false
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUN_ID: ${{ inputs.run_id }}
+      OFFLINE_SHA: ${{ inputs.html_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check provenance and extract native packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$OFFLINE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/run.json"
+          built=$(jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.conclusion == "success" and .head_branch == "main" and
+                   .event == "workflow_dispatch" and .head_repository.full_name == $repo and
+                   .path == ".github/workflows/desktop.yml") | .head_sha' "$RUNNER_TEMP/run.json")
+          git merge-base --is-ancestor "$built" "$GITHUB_SHA"
+          git diff --exit-code "$built" "$GITHUB_SHA" -- Cargo.toml Cargo.lock src build.rs assets \
+            docs/PLAY.txt tools/Info.plist tools/{sdl-release,mac,linux}.sh tools/windows.ps1 .github/workflows/desktop.yml
+          gh run download "$RUN_ID" --pattern 'palinode-*' --dir "$RUNNER_TEMP/native"
+          mkdir out
+          for system in Windows-x64 macOS-arm64 macOS-x64 Linux-arm64 Linux-x64; do
+            ext=zip
+            if [[ "$system" == Linux-* ]]; then ext=tar.gz; fi
+            name="Palinode-$system.$ext"
+            cp "$RUNNER_TEMP/native/palinode-$system/$name" out/
+            if [[ "$ext" == zip ]]; then unzip -tq "out/$name"; else tar -tzf "out/$name" >/dev/null; fi
+          done
+
+      - name: Verify the Pages build against the tested offline HTML
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/web"
+          git archive origin/gh-pages index.html payload | tar -xf - -C "$RUNNER_TEMP/web"
+          python3 tools/offline.py "$RUNNER_TEMP/web" out/Palinode-Offline.html
+          echo "$OFFLINE_SHA  out/Palinode-Offline.html" | sha256sum --check
+          cp media/palinode.mp4 out/Palinode-Trailer.mp4
+          cd out
+          sha256sum Palinode-* | tee SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Stage a draft, never change a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          tag="v$version"
+          notes="docs/release-$version.md"
+          test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
+          title="食言 $tag · 人会食言，蛾会记得"
+          if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            test "$draft" = true
+            gh release edit "$tag" --title "$title" --target "$GITHUB_SHA" --notes-file "$notes"
+            gh release upload "$tag" out/* --clobber
+          else
+            gh release create "$tag" --draft --verify-tag --title "$title" --target "$GITHUB_SHA" --notes-file "$notes" out/*
+          fi
+          gh release view "$tag" --json isDraft,assets --jq 'select(.isDraft) | .assets[] | [.name,.size,.digest]'
