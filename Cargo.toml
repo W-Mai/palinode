@@ -1,0 +1,21 @@
+[package]
+name = "palinode"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mirui = { version = "=0.61.2", features = ["sdl-audio", "preview"] }
+mirx = "=0.61.2"
+ttf-parser = "0.25.1"
+ab_glyph_rasterizer = "0.1.10"
+png = "0.18"
+unicode-segmentation = "1.12"
+
+[profile.dev]
+debug = 0
+opt-level = 1
+
+[profile.release]
+strip = "debuginfo"
+codegen-units = 16
