@@ -11,6 +11,7 @@ pub struct Art {
     pub insect: Plates,
     pub night: Plate,
     gene: u32,
+    #[cfg(not(target_arch = "wasm32"))]
     press: Option<std::thread::JoinHandle<crate::etch::Print>>,
     cursor: Option<Pos>,
     down: bool,
@@ -22,11 +23,13 @@ impl Art {
             insect: crate::etch::Print::make(0).mount(),
             night: crate::etch::night(),
             gene: 0,
+            #[cfg(not(target_arch = "wasm32"))]
             press: None,
             cursor: None,
             down: false,
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn update(&mut self, s: &Life) {
         if self.gene != s.gene {
             let gene = s.gene;
@@ -37,6 +40,14 @@ impl Art {
             && let Some(job) = self.press.take()
         {
             self.insect = job.join().expect("printing the next generation").mount();
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn update(&mut self, s: &Life) {
+        // The standalone HTML version has no worker or cross-origin isolation.
+        if self.gene != s.gene && s.age() >= 0.99 {
+            self.insect = crate::etch::Print::make(s.gene).mount();
+            self.gene = s.gene;
         }
     }
 }

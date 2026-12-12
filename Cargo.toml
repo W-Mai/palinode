@@ -1,16 +1,26 @@
 [package]
 name = "palinode"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 publish = false
+repository = "https://github.com/W-Mai/palinode"
+description = "食言 · A moth that plays back the words you erase"
 
 [dependencies]
-mirui = { version = "=0.61.2", features = ["sdl-audio", "preview"] }
+mirui = { version = "=0.61.2", features = ["audio", "preview"] }
 mirx = "=0.61.2"
 ttf-parser = "0.25.1"
 ab_glyph_rasterizer = "0.1.10"
 png = "0.18"
 unicode-segmentation = "1.12"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+mirui = { version = "=0.61.2", features = ["sdl-audio"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+mirui = { version = "=0.61.2", features = ["web-canvas", "web-audio"] }
+wasm-bindgen = "=0.2.130"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 
 [profile.dev]
 debug = 0

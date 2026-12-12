@@ -1,0 +1,90 @@
+name: Desktop release candidates
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: ${{ matrix.os }} · ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 36
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, os: macOS, arch: arm64 }
+          - { runner: macos-15-intel, os: macOS, arch: x64 }
+          - { runner: ubuntu-22.04, os: Linux, arch: x64 }
+          - { runner: ubuntu-22.04-arm, os: Linux, arch: arm64 }
+          - { runner: windows-2025, os: Windows, arch: x64 }
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTUP_TOOLCHAIN: '1.97.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tested Rust toolchain
+        run: rustup toolchain install 1.97.0 --profile minimal --no-self-update
+
+      - name: Install Linux build and display packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            cmake pkg-config libasound2-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxfixes-dev libxinerama-dev libxss-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libwayland-dev libxkbcommon-dev \
+            wayland-protocols xvfb xauth
+
+      - name: Build the pinned SDL runtime
+        if: runner.os != 'Windows'
+        run: ./tools/sdl-release.sh
+
+      - name: Bundle, extract, check linkage and render under X11
+        if: runner.os == 'Linux'
+        env:
+          SDL2_HOME: ${{ github.workspace }}/target/sdl/install
+          SDL_AUDIODRIVER: dummy
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          LD_LIBRARY_PATH="$SDL2_HOME/lib" cargo test --locked --release
+          ./tools/linux.sh "${{ matrix.arch }}"
+          mkdir -p target/verify
+          tar -xzf dist/Palinode-Linux-*.tar.gz -C target/verify
+          cd target/verify/Palinode-Linux-*
+          LD_LIBRARY_PATH="$PWD/lib" ldd ./palinode | tee ../linkage.txt
+          grep -F "$PWD/lib/libSDL2-2.0.so.0" ../linkage.txt
+          ! grep 'not found' ../linkage.txt
+          xvfb-run -a ./Play.sh --smoke
+
+      - name: Bundle, extract, verify app signature and release a moth
+        if: runner.os == 'macOS'
+        env:
+          UPSTREAM_SDL: '1'
+          SDL2_HOME: ${{ github.workspace }}/target/sdl/install
+          SDL_AUDIODRIVER: dummy
+        run: |
+          ./tools/mac.sh
+          mkdir -p target/verify
+          ditto -x -k dist/Palinode-macOS-*.zip target/verify
+          app="target/verify/食言.app"
+          codesign --verify --deep --strict "$app"
+          otool -L "$app/Contents/MacOS/Palinode" | grep '@executable_path/../Frameworks'
+          "$app/Contents/MacOS/Palinode" --smoke
+
+      - name: Bundle and test the Windows executable with its DLL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/windows.ps1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: palinode-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/Palinode-*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

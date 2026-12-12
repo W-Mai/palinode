@@ -1,5 +1,4 @@
-//! A Mirui coverage face backed by the reader's installed fonts.
-//! Outlines stay on the machine. Stamps are made at the actual output scale.
+//! Coverage masks from a local face or the embedded OFL subset.
 use ab_glyph_rasterizer::{Point, Rasterizer, point};
 use mirui::prelude::Fixed;
 use mirui::render::font::{
@@ -161,12 +160,17 @@ fn load(store: &'static OnceLock<Vec<u8>>, id: u64, candidates: &[&str], slot: u
     let bytes = store.get_or_init(|| {
         candidates
             .iter()
-            .find_map(|path| std::fs::read(path).ok())
-            .expect("No Chinese font found. Set PALINODE_FONT to a local TTF or TTC.")
+            .find_map(|path| {
+                let data = std::fs::read(path).ok()?;
+                Face::parse(&data, 0).ok()?;
+                Some(data)
+            })
+            .unwrap_or_default()
     });
     let face = Face::parse(bytes, slot)
         .or_else(|_| Face::parse(bytes, 0))
-        .unwrap();
+        .or_else(|_| Face::parse(include_bytes!("../assets/PalinodeSC.ttf"), 0))
+        .expect("Bundled Chinese face");
     let slots = (0..8192).map(|_| OnceCell::new()).collect();
     Font {
         family: if id == 90 { "Song" } else { "Type" }.into(),
@@ -178,33 +182,41 @@ impl Typecase {
     pub fn new() -> Self {
         static SONG: OnceLock<Vec<u8>> = OnceLock::new();
         static TYPE: OnceLock<Vec<u8>> = OnceLock::new();
-        let custom = std::env::var("PALINODE_FONT").unwrap_or_default();
-        let song = load(
-            &SONG,
-            90,
-            &[
-                &custom,
-                "/System/Library/Fonts/Supplemental/Songti.ttc",
-                "/System/Library/Fonts/STHeiti Light.ttc",
-                "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
-                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-                "C:/Windows/Fonts/simsun.ttc",
-            ],
-            if custom.is_empty() { 2 } else { 0 },
-        );
-        let mono = load(
-            &TYPE,
-            91,
-            &[
-                "/System/Library/Fonts/Menlo.ttc",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-                "C:/Windows/Fonts/consola.ttf",
-                &custom,
-                "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
-                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-            ],
-            0,
-        );
-        Self { song, mono }
+        #[cfg(target_arch = "wasm32")]
+        return Self {
+            song: load(&SONG, 90, &[], 0),
+            mono: load(&TYPE, 91, &[], 0),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let custom = std::env::var("PALINODE_FONT").unwrap_or_default();
+            let song = load(
+                &SONG,
+                90,
+                &[
+                    &custom,
+                    "/System/Library/Fonts/Supplemental/Songti.ttc",
+                    "/System/Library/Fonts/STHeiti Light.ttc",
+                    "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+                    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                    "C:/Windows/Fonts/simsun.ttc",
+                ],
+                if custom.is_empty() { 2 } else { 0 },
+            );
+            let mono = load(
+                &TYPE,
+                91,
+                &[
+                    "/System/Library/Fonts/Menlo.ttc",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+                    "C:/Windows/Fonts/consola.ttf",
+                    &custom,
+                    "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+                    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                ],
+                0,
+            );
+            Self { song, mono }
+        }
     }
 }

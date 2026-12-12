@@ -1,14 +1,23 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod etch;
+#[cfg(not(target_arch = "wasm32"))]
 mod icon;
 mod letter;
 mod music;
+#[cfg(not(target_arch = "wasm32"))]
 mod rehearsal;
 mod render;
 mod typecase;
+#[cfg(target_arch = "wasm32")]
+mod web;
+
+#[cfg(target_arch = "wasm32")]
+fn main() {}
 
 use letter::{CX, CY, Letter};
-use mirui::app::plugins::{AudioPlugin, FrameRateCapPlugin, StdInstantClockPlugin};
-use mirui::audio::{AudioHandle, SdlAudioSink};
+use mirui::app::plugins::{AudioPlugin, StdInstantClockPlugin};
+use mirui::audio::AudioHandle;
 use mirui::core::cache::MaxSize;
 use mirui::ecs::DeltaTimeMs;
 use mirui::input::event::{
@@ -17,6 +26,7 @@ use mirui::input::event::{
 };
 use mirui::prelude::*;
 use mirui::render::font::FontManager;
+#[cfg(not(target_arch = "wasm32"))]
 use mirui::surface::sdl::SdlSurface;
 use mirui::ui::{
     IgnoreHitTest,
@@ -24,6 +34,8 @@ use mirui::ui::{
         ParagraphStyle, Placeholder, Text, TextAlign, TextEditing, TextInput, TextSelection,
     },
 };
+#[cfg(not(target_arch = "wasm32"))]
+use mirui::{app::plugins::FrameRateCapPlugin, audio::SdlAudioSink};
 use render::{Art, Stage};
 
 const WIDTH: u16 = 1080;
@@ -159,6 +171,7 @@ fn install<B: Surface, F: RendererFactory<B>>(app: &mut App<B, F>) -> Book {
     app.world.resource_mut::<FocusState>().unwrap().focused = Some(id);
     book
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("--icon") {
         return icon::family();
@@ -174,9 +187,7 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--smoke") {
         let now = std::time::Instant::now();
         for frame in 0..140 {
-            if app.tick() {
-                return;
-            }
+            assert!(!app.tick(), "Window closed during the smoke test");
             match frame {
                 8 => rehearsal::key(&mut app, mirui::input::event::input::KEY_BACKSPACE),
                 32 => assert_eq!(book.doc().read(str::to_owned), "我想你"),
@@ -187,7 +198,7 @@ fn main() {
         assert!(book.inspect(|s| s.verse == 1 && s.age() > 1.8));
         let audio = app.audio().unwrap().state().unwrap();
         println!(
-            "macOS run  {:.1} fps, {:?}, focus {:?}, active {}",
+            "desktop run  {:.1} fps, {:?}, focus {:?}, active {}",
             140. / now.elapsed().as_secs_f32(),
             audio.output,
             app.world.resource::<FocusState>().unwrap().focused,
