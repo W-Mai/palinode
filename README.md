@@ -1,6 +1,10 @@
-# 食言　<sub><sup>PALINODE</sup></sub>
+<h1 align="center">
+  <a href="https://benign.host/palinode/"><img src="media/logo.png" width="112" alt="打开《食言》写一封信"></a><br>
+  食言 <sub><sup>PALINODE</sup></sub>
+</h1>
 
-**「我不想你。」删掉第二个字。**　<sub>互动书信 · 生成艺术 · 声音玩具</sub>
+<p align="center"><strong>「我不想你。」删掉第二个字。</strong><br>
+<sub>互动书信 · 生成艺术 · 声音玩具</sub></p>
 
 <table>
 <tr>
